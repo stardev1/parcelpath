@@ -244,3 +244,17 @@ for service in postgresql redis-server nginx; do
 done
 
 log "Server setup complete. Ready for the first application deployment."
+
+# Validate and install restricted deployment permissions.
+visudo -cf "$PROJECT_DIR/infra/sudoers/parcelpath-deploy"
+
+install -o root -g root -m 440 \
+    "$PROJECT_DIR/infra/sudoers/parcelpath-deploy" \
+    /etc/sudoers.d/parcelpath-deploy
+
+log "Restricted deployment permissions installed."
+
+# Install the database helper as a root-owned executable.
+install -o root -g root -m 755 \
+    "$PROJECT_DIR/infra/bin/parcelpath-db-task" \
+    /usr/local/bin/parcelpath-db-task

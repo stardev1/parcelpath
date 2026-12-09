@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+[[ "$#" -eq 2 ]] || {
+    echo "Usage: parcelpath-db-task RELEASE migrate|seed" >&2
+    exit 1
+}
+
+release="$(realpath -e "$1")"
+
+case "$release" in
+    /opt/parcelpath/releases/*) ;;
+    *) echo "Release must be inside /opt/parcelpath/releases." >&2; exit 1 ;;
+esac
+
+case "$2" in
+    migrate|seed) task="$2" ;;
+    *) echo "Only migrate or seed is allowed." >&2; exit 1 ;;
+esac
+
+cd "$release/backend"
+
+exec /usr/bin/node \
+    --env-file=/etc/parcelpath/parcelpath.env \
+    "scripts/$task.js"
