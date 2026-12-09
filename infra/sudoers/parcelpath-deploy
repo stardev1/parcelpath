@@ -1,0 +1,2 @@
+deployer ALL=(root) NOPASSWD: /usr/bin/systemctl restart parcelpath-api
+deployer ALL=(parcelpath) NOPASSWD: /usr/local/bin/parcelpath-db-task

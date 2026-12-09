@@ -1,0 +1,18 @@
+[Unit]
+Description=ParcelPath API
+Wants=network-online.target
+After=network-online.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=parcelpath
+Group=parcelpath
+WorkingDirectory=/opt/parcelpath/current/backend
+EnvironmentFile=/etc/parcelpath/parcelpath.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
