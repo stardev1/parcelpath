@@ -1,0 +1,4 @@
+# Installed in /etc/cron.d/parcelpath-monitor (system cron format).
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/5 * * * * root /usr/local/bin/parcelpath-monitor >> /var/log/parcelpath-monitor-cron.log 2>&1
