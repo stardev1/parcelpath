@@ -117,7 +117,7 @@ jobs:
         id: health
         run: |
           for i in $(seq 1 10); do
-            RESPONSE=$(curl -s --max-time 5 "http://$EC2_HOST/api/health" || true)
+            RESPONSE=$(curl -sL --max-time 5 "http://$EC2_HOST/api/health" || true)
             echo "Attempt $i: $RESPONSE"
             if echo "$RESPONSE" | grep -q '"status":"ok"'; then
               echo "Health check passed"
