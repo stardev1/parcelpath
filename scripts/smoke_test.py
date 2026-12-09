@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 
-# Read the target URL from command line argument (e.g. http://1.2.3.4)
-if len(sys.argv) < 2:
-    print("Usage: python3 scripts/smoke_test.py <BASE_URL>")
+# Accept BASE_URL from either command-line argument OR environment variable
+raw_url = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("BASE_URL", "")
+if not raw_url:
+    print("Usage: python3 scripts/smoke_test.py <BASE_URL> (or set BASE_URL env var)")
     sys.exit(1)
 
-BASE_URL = sys.argv[1].rstrip("/")
+BASE_URL = raw_url.rstrip("/")
 failures = 0
+
 
 
 def check(name, condition, detail=""):
