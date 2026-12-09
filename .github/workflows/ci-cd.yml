@@ -1,11 +1,11 @@
-name: ParcelPath CI/CD
-
+# WHEN does this run?
 on:
-  pull_request:
+  pull_request: # every pull request: test only
   push:
-    branches: [main]
+    branches: [main] # every merge to main: test, then deploy
 
 jobs:
+  # ================= TEST JOB =================
   test:
     runs-on: ubuntu-latest
     services:
@@ -29,8 +29,8 @@ jobs:
       TEST_DATABASE_URL: postgres://parcelpath:parcelpath@localhost:5432/parcelpath_test
       TEST_REDIS_URL: redis://localhost:6379/1
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 26
       - name: Backend lint and tests
@@ -46,3 +46,107 @@ jobs:
           npm run lint
           npm test
           npm run build
+
+  # ================= DEPLOY JOB =================
+  deploy:
+    needs: test # only if tests passed
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_USER: ${{ secrets.EC2_USER }} # must be: deployer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+
+      - name: Build the website
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Name this release
+        run: echo "RELEASE=$(date +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Set up SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Upload the new release
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy_key $EC2_USER@$EC2_HOST"
+          $SSH "mkdir -p /opt/parcelpath/releases/$RELEASE"
+          tar -czf - backend database frontend/dist \
+            | $SSH "tar -xzf - -C /opt/parcelpath/releases/$RELEASE"
+
+      - name: Install, migrate, seed, switch and restart
+        run: |
+          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" bash -s "$RELEASE" <<'REMOTE'
+          set -euo pipefail
+          REL="/opt/parcelpath/releases/$1"
+
+          # 1. Production packages only
+          cd "$REL/backend"
+          npm ci --omit=dev
+
+          # 2. Database: migrate, then seed, via the safe helper
+          sudo -n -u parcelpath /usr/local/bin/parcelpath-db-task "$REL" migrate
+          sudo -n -u parcelpath /usr/local/bin/parcelpath-db-task "$REL" seed
+
+          # 3. Remember the old version (for rollback), then point "current" at the new one
+          readlink -f /opt/parcelpath/current > /opt/parcelpath/.previous 2>/dev/null || true
+          ln -sfn "$REL" /opt/parcelpath/current
+
+          # 4. Restart the API
+          sudo -n /usr/bin/systemctl restart parcelpath-api
+
+          # 5. Tidy up: keep only the 5 newest releases
+          cd /opt/parcelpath/releases
+          ls -1t | tail -n +6 | xargs -r rm -rf
+          REMOTE
+
+      # ---- R10: health check ----
+      - name: Health check
+        id: health
+        run: |
+          for i in $(seq 1 10); do
+            RESPONSE=$(curl -s --max-time 5 "http://$EC2_HOST/api/health" || true)
+            echo "Attempt $i: $RESPONSE"
+            if echo "$RESPONSE" | grep -q '"status":"ok"'; then
+              echo "Health check passed"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Health check FAILED"
+          exit 1
+
+      # ---- BONUS: automatic rollback if the health check failed ----
+      - name: Roll back to the previous release
+        if: failure() && steps.health.conclusion == 'failure'
+        run: |
+          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" bash -s <<'REMOTE'
+          set -euo pipefail
+          PREV="$(cat /opt/parcelpath/.previous 2>/dev/null || true)"
+          if [[ -n "$PREV" && -d "$PREV" ]]; then
+            ln -sfn "$PREV" /opt/parcelpath/current
+            sudo -n /usr/bin/systemctl restart parcelpath-api
+            echo "Rolled back to $PREV"
+          else
+            echo "No previous release to roll back to"
+          fi
+          REMOTE
+
+      # ---- smoke test ----
+      - name: Smoke test
+        env:
+          BASE_URL: http://${{ secrets.EC2_HOST }}
+        run: python3 scripts/smoke_test.py
+
