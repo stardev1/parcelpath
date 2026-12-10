@@ -1,15 +1,113 @@
-# ParcelPath
+# ParcelPath — Pod Orion DevOps Mini Capstone
 
-**Send and track parcels between five US cities. A fictional delivery company for the 10Alytics DevOps Bootcamp Mini Capstone.**
+**Automated CI/CD deployment, Linux server provisioning, and health monitoring for a full stack parcel delivery web application on AWS.**
 
-> **Educational use only.** ParcelPath is a fictional company. The company, people, hubs, addresses, prices and phone numbers are made up. See [Disclaimer](#disclaimer).
-> Read the **Mini Capstone Project** document first. This README only describes the application.
+* **Live Application:** https://parcelpo.duckdns.org
+* **GitHub Repository:** https://github.com/stardev1/parcelpath
+
+> **Educational Use Only:** ParcelPath is a fictional parcel delivery company created for the 10Alytics DevOps Bootcamp Mini Capstone. All hubs, addresses, phone numbers, and prices are simulated. Do not enter real personal information.
 
 ---
 
-## What is in this repository, and what is not
+## Pod Orion — Team Members & Roles
 
-This repository is the **application only**: a website, an API, a database schema and automated tests. It works on a laptop out of the box.
+| Member | GitHub | Role | Responsibilities | LinkedIn Post |
+| :--- | :--- | :--- | :--- | :--- |
+| `<Nana Kwame Ogyire>` | `@stardev1` | **Team Lead** | GitHub repo, branch protection, PR reviews, README, presentation, Python smoke test (`scripts/smoke_test.py`) | [View Post](https://lnkd.in/p/daBU-_Dv) |
+| `<Chadwick Ejoh>` | `@Jomagnus` | **Cloud & Server Engineer** | AWS budget alert, EC2 instance, Security Group, HTTPS, Server setup (`infra/setup-server.sh`) | [View Post](https://lnkd.in/p/dGCerE4c) |
+| `<Richard Osafo>` | `@ROsafo0915` | **CI/CD Engineer** | GitHub Actions pipeline (`.github/workflows/ci-cd.yml`), SSH deploy | [View Post](https://lnkd.in/p/esiaUqfe) |
+| `<Lola Akinsanya>` | `@Lola-Asher` | **Automation Engineer** | Bash monitoring (`scripts/monitor.sh`), `cron`,  | [View Post](<LINKEDIN-URL>) |
+
+---
+
+## System Architecture
+
+ParcelPath runs on a single **Ubuntu 24.04 EC2 instance (`t3.micro`)** in AWS. Only **Nginx** is exposed to the public internet; the Node.js API, PostgreSQL database, and Redis cache listen strictly on `127.0.0.1` (`localhost`) inside the server.
+
+```mermaid
+flowchart LR
+    User["Customer Browser"] -- "HTTPS (443) / HTTP (80)" --> Nginx["Nginx Reverse Proxy\n(Public Facing)"]
+    Nginx -- "Static Files\n(/frontend/dist)" --> User
+    Nginx -- "/api/* requests\n(127.0.0.1:3000)" --> API["Node.js 26 + Express API\n(systemd service)"]
+    API -- "1. Cache Check\n(127.0.0.1:6379)" --> Redis[("Redis 7 Cache")]
+    API -- "2. Query / Store\n(127.0.0.1:5432)" --> PG[("PostgreSQL 16 DB")]
+    Cron["Cron Job (Every 5 mins)"] --> Monitor["scripts/monitor.sh\n(/var/log/parcelpath-monitor.log)"]
+    Monitor --> API
+```
+
+### Key Infrastructure & Security Decisions
+* **Network Isolation:** AWS Security Group allows inbound traffic only on ports **22 (SSH)**, **80 (HTTP)**, and **443 (HTTPS)**. Verified via `sudo ss -tlnp`.
+* **Least Privilege:** The application runs under a dedicated, non-root Linux system user (`parcelpath`), and secrets are stored in `/etc/parcelpath/parcelpath.env` with `640` permissions.
+* **Process Resilience:** Managed by `systemd` (`parcelpath.service`), ensuring the API starts automatically on boot and restarts within 5 seconds if it crashes.
+* **HTTPS Encryption:** Configured with a free DuckDNS domain and Let's Encrypt SSL certificate via Certbot.
+
+---
+
+## How the CI/CD Pipeline Works
+
+Our pipeline (`.github/workflows/ci-cd.yml`) automates testing and deployment using **GitHub Actions**:
+
+1. **Pull Request Validation (`test` job):**
+   * Triggered whenever any team member opens or updates a Pull Request targeting `main`.
+   * Spins up isolated **PostgreSQL 16** and **Redis 7** service containers.
+   * Installs dependencies (`npm ci`), runs ESLint/Prettier checks (`npm run lint`), runs all **27 backend tests** and **13 frontend tests** (`npm test`), and compiles the React production bundle (`npm run build`).
+   * Branch protection on `main` blocks merging unless this job passes and **1 teammate approves** the PR.
+2. **Automated Deployment (`deploy` job):**
+   * Triggered automatically after a Pull Request is merged into `main`.
+   * Packages `backend/`, `database/`, and `frontend/dist/` into a release archive and transfers it to EC2 over SSH using GitHub Secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`).
+   * Installs production-only dependencies (`npm ci --omit=dev`), runs database migrations (`migrate.js`) and seed data (`seed.js`), updates `APP_VERSION`, and restarts the `parcelpath` systemd service.
+3. **Post-Deploy Verification:**
+   * Runs `curl -sL` against `/api/health` to verify HTTP `200` and `"status":"ok"`.
+   * Executes `scripts/smoke_test.py` (Python standard library) to verify the home page, `/api/health`, `/api/hubs` (5 hubs), and `/api/quote` price calculation. If any check fails, the pipeline exits with code `1`.
+
+---
+
+## Server Provisioning & Monitoring
+
+* **One-Command Provisioning (`infra/setup-server.sh`):** Idempotent Bash script that installs Node.js 26, PostgreSQL 16, Redis 7, and Nginx, creates the `parcelpath` user and database, generates secure random secrets in `/etc/parcelpath/parcelpath.env`, and configures `systemd` and Nginx.
+* **Automated Health Monitoring (`scripts/monitor.sh`):** Scheduled via `cron` (`*/5 * * * *`) to check disk usage, memory usage, all four services (`nginx`, `parcelpath`, `postgresql`, `redis-server`), and `/api/health`. Logs timestamped `OK` or `PROBLEM` results and returns exit code `0` or `1`.
+
+---
+
+## Pod Reflections
+
+### 1. `Nana Kwame Ogyire` (Team Lead)
+* **Three things learned or enjoyed:**
+  1. `Setting up real network isolation on Linux by configuring Nginx as a public reverse proxy while keeping the Node.js API, PostgreSQL database and Redis cache bound strictly to localhost.`
+  2. `Building an end to end GitHub Actions workflow that runs automated tests against live PostgreSQL and Redis service containers on every pull request before deploying securely over SSH on merge to main.`
+  3. `Enforcing team collaboration workflows with GitHub branch protection rules, peer code reviews, and automated health checks using Bash, cron, and Python.`
+* **One issue encountered & how it was fixed:**
+  * `smoke_test.py initially only read sys.argv[1] instead of the BASE_URL environment variable, which I fixed using os.environ.get("BASE_URL"). Also, after enabling HTTPS, curl health checks failed with a 301 redirect until I added the -L flag to follow redirects.`
+
+### 2. `Chadwick Ejoh` (Cloud & Server Engineer)
+* **Three things learned or enjoyed:**
+  1. `*Preparing a cloud server:* I learned how to configure EC2, install application dependencies, and manage Linux users, permissions and services.`
+  2. `*Connecting application services:* I learned how nginx serves the frontend and forwards API requests while the API, PostgreSQL and Redis listen only on local addresses.`
+  3. `*Verifying and maintaining the application:* I learned how to check deployment results, schedule monitoring, enable HTTPS and test automatic certificate renewal.`
+* **One issue encountered & how it was fixed:**
+  * `I encountered an SSH public-key authentication error. I checked the key file and its permissions, then connected successfully by explicitly selecting the correct private key and using IdentitiesOnly=yes.`
+
+### 3. `Richard Osafo` (CI/CD Engineer)
+* **Three things learned or enjoyed:**
+  1. `How a pipeline works: A pipeline is a list of steps in a YAML file, and "needs: test" stops broken code from being deployed.`
+  2. `Safe releases: Giving each release its own folder and switching one "current" link makes deploys safe and rollbacks quick.`
+  3. `Team review: Pull requests and branch protection make a team check each other's work before anything goes live.`
+* **One issue encountered & how it was fixed:**
+  * `My first push was rejected with "Password authentication is not supported". I created a personal access token with the repo and workflow permissions and used it instead of my password, and the push worked.`
+
+### 4. `Lola Akinsanya` (Automation Engineer)
+* **Three things learned or enjoyed:**
+  1. ``
+  2. ``
+  3. ``
+* **One issue encountered & how it was fixed:**
+  * ``
+
+---
+
+## Application Details, Requirements and Instructions
+
+This part describes the **application only**: a website, an API, a database schema and automated tests. It works on a laptop out of the box.
 
 Everything that runs, checks, ships and watches it is **your team's job**, and is deliberately missing:
 
