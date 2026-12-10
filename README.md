@@ -97,11 +97,11 @@ Our pipeline (`.github/workflows/ci-cd.yml`) automates testing and deployment us
 
 ### 4. `Lola Akinsanya` (Automation Engineer)
 * **Three things learned or enjoyed:**
-  1. ``
-  2. ``
-  3. ``
+  1. `Bash scripting and automation: I learnt how to write Bash scripts using functions, variables, conditional statements and exit codes to automate system monitoring.`
+  2. `System monitoring: I learnt how to monitor important server resources such as disk usage, memory consumption, running services and application health using Linux commands.`
+  3. `One major challenge I encountered was difficulty ssh-ing into the already created public server. I got several "permission denied" messages but realised that since the server wasn't created by me, I needed the creator's key.pem to be able to access the server.`
 * **One issue encountered & how it was fixed:**
-  * ``
+  * `Also, troubleshooting the application health check in the GitHub Actions pipeline. Although the smoke tests initially passed against the live application, the pipeline health check failed. This helped me understand the importance of checking environment variables, API responses and matching expected response formats when debugging CI/CD workflows.`
 
 ---
 
