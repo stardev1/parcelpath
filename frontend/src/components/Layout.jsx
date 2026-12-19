@@ -62,7 +62,7 @@ export function Footer() {
         <div className="site-footer__grid">
           <div>
             <h2>ParcelPath</h2>
-            <p>Simple, trackable parcel delivery between five cities in the United States.</p>
+            <p>Simple, trackable parcel delivery between five cities in the Nigeria.</p>
           </div>
           <nav aria-label="Footer">
             <h2>Visit</h2>
